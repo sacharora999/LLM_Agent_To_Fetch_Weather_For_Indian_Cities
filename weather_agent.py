@@ -2,13 +2,10 @@ from openai import OpenAI
 import json
 import requests
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+from typing import Optional
 
 load_dotenv()
-
-# client = OpenAI(
-#     api_key="YOUR_API_KEY",
-#     base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
-# )
 
 client = OpenAI()
 
@@ -78,6 +75,15 @@ SYSTEM_PROMPT = """
 """
 
 
+class MyOutputFormat(BaseModel):
+    step: str = Field(..., description="The ID of the step")
+    content: Optional[str] = Field(None, description="The optional string content for the step")
+    tool: Optional[str] = Field(None, description="The ID of the tool")
+    input: Optional[str] = Field(None, description="The Input Param for tool")
+
+
+
+
 message_history = [
     {"role": "system", "content": SYSTEM_PROMPT},
 ]
@@ -89,35 +95,36 @@ while True:
 
 
     while True:
-        response = client.chat.completions.create(
+        response = client.chat.completions.parse(
             model="gpt-4o",
-            response_format={"type": "json_object"},
+            response_format=MyOutputFormat,
             messages=message_history
         )
 
         raw_result = response.choices[0].message.content
         message_history.append({"role": "assistant", "content": raw_result})
-        parsed_result = json.loads(raw_result)
+        
+        parsed_result = response.choices[0].message.parsed
 
-        if parsed_result.get("step") == "START":
-            print(">>", parsed_result.get("content"))
+        if parsed_result.step == "START":
+            print(">>", parsed_result.content)
             continue
 
-        if parsed_result.get("step") == "TOOL":
-            tool_to_call = parsed_result.get("tool")
-            tool_input = parsed_result.get("input")
+        if parsed_result.step == "TOOL":
+            tool_to_call = parsed_result.tool
+            tool_input = parsed_result.input
             tool_response = available_tools[tool_to_call](tool_input)
             message_history.append({"role": "developer", "content": json.dumps(
                 {"step": "OBSERVE", "tool": tool_to_call, "input":  tool_input, "output": tool_response}
             )})
 
-            print(">>", parsed_result.get("content"))
+            print(">>", parsed_result.content)
             continue
 
-        if parsed_result.get("step") == "PLAN":
-            print(">>", parsed_result.get("content"))
+        if parsed_result.step == "PLAN":
+            print(">>", parsed_result.content)
             continue
 
-        if parsed_result.get("step") == "OUTPUT":
-            print(">>", parsed_result.get("content"))
+        if parsed_result.step == "OUTPUT":
+            print(">>", parsed_result.content)
             break
